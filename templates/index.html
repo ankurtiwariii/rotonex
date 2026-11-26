@@ -1,0 +1,2039 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rotonex — IC Engine Telemetry &amp; Diagnostics</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Chart.js for Real-Time Dual-Axis Graphing -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#152033',
+                            900: '#0f172a',
+                            950: '#090e1a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom scrollbar for logs and tables */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Tabular numbers to prevent layout jitter during rapid updates */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Custom Range Slider Styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 8px;
+            cursor: pointer;
+            background: #1e293b;
+            border-radius: 999px;
+            border: 1px solid #334155;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            height: 22px;
+            width: 22px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -8px;
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.6);
+            border: 2px solid #ffffff;
+            transition: transform 0.1s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.1);
+        }
+
+        /* Smooth SVG Gauge transitions */
+        .gauge-needle {
+            transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+            transform-origin: 150px 150px;
+        }
+        .gauge-progress {
+            transition: stroke-dashoffset 0.15s ease-out, stroke 0.3s ease;
+        }
+
+        /* Alert Banner Pulse */
+        @keyframes criticalPulse {
+            0%, 100% { background-color: rgba(220, 38, 38, 0.18); border-color: rgba(239, 68, 68, 0.6); }
+            50% { background-color: rgba(220, 38, 38, 0.32); border-color: rgba(239, 68, 68, 1); }
+        }
+        .critical-banner {
+            animation: criticalPulse 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-sky-500/30 selection:text-sky-200">
+
+    <!-- Top Navigation & Status Header -->
+    <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 sm:px-6 lg:px-8 py-3">
+        <div class="max-w-7xl mx-auto flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+            
+            <!-- Brand & Project Title -->
+            <div class="flex items-center justify-between gap-3.5">
+                <div class="flex items-center gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-500/25 border border-sky-400/30 shrink-0">
+                        <!-- Rotonex Turbine/Rotor SVG Icon -->
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="3" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v4m0 12v4M2 12h4m12 0h4m-2.93-7.07l-2.83 2.83m-8.48 8.48l-2.83 2.83m0-14.14l2.83 2.83m8.48 8.48l2.83 2.83" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2.5 flex-wrap">
+                            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-1.5">
+                                ROTONEX <span class="text-sky-400 font-mono text-xs font-semibold px-1.5 py-0.5 rounded bg-sky-950 border border-sky-800/80">v2.0</span>
+                            </h1>
+                            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-slate-800 text-slate-300 border border-slate-700">
+                                IC ENGINE TESTBENCH
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-400">Real-Time IC Engine Telemetry &amp; Diagnostics</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Status Indicators, Runtime Timer & Action Buttons -->
+            <div class="flex items-center flex-wrap gap-2 sm:gap-2.5">
+                <!-- Connection Status Pill -->
+                <div id="connection-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-800/70 text-emerald-300 text-xs font-mono font-medium">
+                    <span class="relative flex h-2.5 w-2.5">
+                        <span id="status-ping" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span id="status-dot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                    </span>
+                    <span id="connection-text">10s TELEMETRY</span>
+                </div>
+
+                <!-- Next 10s Sample Countdown Pill -->
+                <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-950/60 border border-sky-800/70 text-sky-300 text-xs font-mono" title="Telemetry Packet Acquisition Interval (0.1 Hz)">
+                    <svg class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span>Next Sample in:</span>
+                    <span id="next-sample-countdown" class="font-bold text-white tabular-nums">10s</span>
+                </div>
+
+                <!-- Engine Runtime Timer -->
+                <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-850 border border-slate-700/80 text-slate-200 text-xs font-mono" title="Active Engine Ignition Runtime">
+                    <svg class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span class="text-slate-400 hidden sm:inline">RUNTIME:</span>
+                    <span id="runtime-display" class="font-semibold text-white tabular-nums">00:00:00</span>
+                </div>
+
+                <!-- Audible Alarm Toggle -->
+                <button id="audio-alarm-btn" type="button" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-mono font-medium transition cursor-pointer" title="Toggle Web Audio Critical Alarm">
+                    <svg id="audio-icon" class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                    </svg>
+                    <span id="audio-btn-text">ALARM: MUTED</span>
+                </button>
+
+                <!-- Architecture & Specs Modal Trigger -->
+                <button id="open-arch-btn" type="button" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/70 border border-indigo-700/70 text-indigo-300 text-xs font-semibold transition cursor-pointer">
+                    <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+                    </svg>
+                    <span>Architecture &amp; Specs</span>
+                </button>
+
+                <!-- Header Export CSV Button -->
+                <button id="header-export-csv-btn" type="button" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs font-semibold shadow-md shadow-emerald-600/20 transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                    </svg>
+                    <span>Export CSV</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Dashboard Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+
+        <!-- Smart Cross-Parameter Diagnostics Banner (Always visible, dynamically adapts severity) -->
+        <section id="smart-diag-banner" class="rounded-2xl border border-emerald-800/70 bg-emerald-950/30 p-4 transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="flex items-start sm:items-center gap-3.5">
+                <div id="diag-icon-box" class="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400 shrink-0">
+                    <svg id="diag-icon" class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-slate-900/90 text-slate-300 border border-slate-700/80">
+                            CROSS-PARAMETER DIAGNOSTICS
+                        </span>
+                        <h2 id="diag-title" class="text-sm sm:text-base font-bold text-emerald-200 tracking-tight">
+                            OPTIMAL THERMAL EQUILIBRIUM
+                        </h2>
+                    </div>
+                    <p id="diag-desc" class="text-xs text-slate-300/90 mt-1">
+                        Crankshaft rotational speed and coolant thermal load are balanced within nominal operating bounds.
+                    </p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                <button id="mute-alarm-quick-btn" type="button" class="hidden px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-mono font-medium transition cursor-pointer">
+                    Mute Alarm
+                </button>
+                <button id="normalize-engine-btn" type="button" class="hidden px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold shadow-lg shadow-red-600/30 transition cursor-pointer">
+                    Normalize / Safe Idle
+                </button>
+            </div>
+        </section>
+
+        <!-- Thermal Cooldown & Safe Restart Readiness Card (Visible when Overheated or Cooling Down > 85°C) -->
+        <section id="cooldown-lock-banner" class="hidden rounded-2xl border border-cyan-700/80 bg-gradient-to-r from-slate-900 via-cyan-950/40 to-slate-900 p-4 sm:p-5 shadow-xl transition-all duration-300">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="flex items-start sm:items-center gap-3.5">
+                    <div id="cooldown-icon-box" class="p-3 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shrink-0">
+                        <svg class="w-6 h-6 animate-spin" style="animation-duration: 4s;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18m9-9H3m15.364-6.364l-12.728 12.728m12.728 0L5.636 5.636" />
+                        </svg>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span id="cooldown-badge" class="text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-700/80 font-semibold">
+                                THERMAL COOLDOWN ACTIVE
+                            </span>
+                            <h3 id="cooldown-title" class="text-sm sm:text-base font-bold text-white tracking-tight">
+                                Ignition Locked Until Safe Restart Threshold (85.0°C)
+                            </h3>
+                        </div>
+                        <p id="cooldown-subtext" class="text-xs text-slate-300">
+                            Engine block is dissipating residual thermal energy slowly. Switch Radiator Fan Mode to <strong class="text-sky-300">FORCE ON</strong> to accelerate cooldown.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Live Countdown & Thermal Progress Metrics -->
+                <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 bg-slate-950/90 border border-slate-800 rounded-xl px-4 py-3 shrink-0">
+                    <div class="text-left sm:text-right pr-3 border-r border-slate-800">
+                        <span class="block text-[10px] font-mono uppercase tracking-wider text-slate-400">Current / Target</span>
+                        <span class="font-mono text-sm font-bold text-amber-400 tabular-nums">
+                            <span id="cooldown-curr-temp">98.0</span>°C <span class="text-slate-500">→</span> <span id="cooldown-target-temp" class="text-emerald-400">85.0</span>°C
+                        </span>
+                        <span id="cooldown-rate-note" class="block text-[10px] font-mono text-cyan-400 mt-0.5">
+                            Cooling: ~0.07 °C/s (AUTO)
+                        </span>
+                    </div>
+                    <div>
+                        <span class="block text-[10px] font-mono uppercase tracking-wider text-cyan-400">Estimated Safe Restart In</span>
+                        <div class="flex items-baseline gap-1.5">
+                            <span id="safe-restart-timer" class="font-mono text-2xl sm:text-3xl font-bold text-white tabular-nums tracking-tight">03:15</span>
+                            <span class="font-mono text-[11px] text-slate-400">MM:SS</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Active Engine, Thermal & Presentation Control Deck -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                
+                <!-- Col 1-4: Ignition & Cooling Fan Hardware Overrides -->
+                <div class="lg:col-span-4 grid grid-cols-2 gap-3">
+                    <!-- Engine Ignition / Emergency Kill Switch -->
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2">
+                        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Ignition / Kill Switch</span>
+                        <button id="ignition-btn" type="button" class="w-full py-2 px-3 rounded-lg bg-red-950/80 hover:bg-red-900/90 border border-red-700/80 text-red-200 text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-inner">
+                            <svg class="w-4 h-4 text-red-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636a9 9 0 11-12.728 0M12 3v9" />
+                            </svg>
+                            <span id="ignition-btn-text">STOP ENGINE</span>
+                        </button>
+                    </div>
+
+                    <!-- Cooling Fan Override Switch -->
+                    <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2">
+                        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Radiator Fan Mode</span>
+                        <button id="cooling-toggle-btn" type="button" class="w-full py-2 px-3 rounded-lg bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-700/70 text-cyan-300 text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition cursor-pointer">
+                            <svg id="fan-icon" class="w-4 h-4 animate-spin" style="animation-duration: 2.5s;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18m9-9H3m15.364-6.364l-12.728 12.728m12.728 0L5.636 5.636"></path>
+                            </svg>
+                            <span id="cooling-status-text">FAN: AUTO</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Col 5-12: Throttle / Load Control -->
+                <div class="lg:col-span-8 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label for="throttle-slider" class="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                            </svg>
+                            Throttle Valve / Dynamometer Load Input
+                        </label>
+                        <div class="flex items-center gap-2">
+                            <span id="throttle-lock-note" class="hidden text-[11px] font-mono text-red-400">(IGNITION OFF)</span>
+                            <span id="throttle-display" class="font-mono text-sm font-bold text-sky-400 bg-sky-950/60 border border-sky-800/60 px-2.5 py-0.5 rounded-md tabular-nums">
+                                15%
+                            </span>
+                        </div>
+                    </div>
+                    <input id="throttle-slider" type="range" min="0" max="100" value="15" class="w-full">
+                    <div class="flex justify-between text-[11px] font-mono text-slate-500">
+                        <span>0% (Closed / Idle)</span>
+                        <span>50% (Cruise Load)</span>
+                        <span>100% (Wide Open Throttle)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Presentation Demo Scenario Presets Bar -->
+            <div class="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <span class="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400 shrink-0">
+                    Viva Demo Scenarios:
+                </span>
+                <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+                    <button type="button" data-preset="idle" class="preset-btn px-3 py-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-700/80 text-xs font-medium text-slate-200 transition cursor-pointer">
+                        Cold Start / Idle
+                    </button>
+                    <button type="button" data-preset="cruise" class="preset-btn px-3 py-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-700/80 text-xs font-medium text-emerald-300 transition cursor-pointer">
+                        Optimal Cruise
+                    </button>
+                    <button type="button" data-preset="highload" class="preset-btn px-3 py-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-700/80 text-xs font-medium text-amber-300 transition cursor-pointer">
+                        High Load Test
+                    </button>
+                    <button type="button" data-preset="coldrev" class="preset-btn px-3 py-1.5 rounded-lg bg-amber-950/40 hover:bg-amber-900/50 border border-amber-700/70 text-xs font-medium text-amber-300 transition cursor-pointer">
+                        Cold Revving Demo
+                    </button>
+                    <button type="button" data-preset="overheat" class="preset-btn col-span-2 sm:col-span-1 px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/60 border border-red-800/70 text-xs font-semibold text-red-300 transition cursor-pointer">
+                        Trigger Overheat
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Live Session Analytics Strip (5 Cards) -->
+        <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+            <!-- Peak RPM -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-md">
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                    <span>PEAK SPEED</span>
+                    <span class="text-sky-400">MAX</span>
+                </div>
+                <div class="mt-1.5 flex items-baseline gap-1">
+                    <span id="stat-peak-rpm" class="font-mono text-xl sm:text-2xl font-bold text-white tabular-nums">1,120</span>
+                    <span class="font-mono text-xs text-sky-400">RPM</span>
+                </div>
+            </div>
+
+            <!-- Average RPM -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-md">
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                    <span>SESSION AVG</span>
+                    <span class="text-sky-400">MEAN</span>
+                </div>
+                <div class="mt-1.5 flex items-baseline gap-1">
+                    <span id="stat-avg-rpm" class="font-mono text-xl sm:text-2xl font-bold text-slate-200 tabular-nums">1,120</span>
+                    <span class="font-mono text-xs text-slate-400">RPM</span>
+                </div>
+            </div>
+
+            <!-- Peak Temperature -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-md">
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                    <span>PEAK TEMP</span>
+                    <span class="text-amber-400">MAX</span>
+                </div>
+                <div class="mt-1.5 flex items-baseline gap-1">
+                    <span id="stat-peak-temp" class="font-mono text-xl sm:text-2xl font-bold text-white tabular-nums">82.4</span>
+                    <span class="font-mono text-xs text-amber-400">°C</span>
+                </div>
+            </div>
+
+            <!-- Average Temperature -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-md">
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                    <span>SESSION AVG</span>
+                    <span class="text-amber-400">MEAN</span>
+                </div>
+                <div class="mt-1.5 flex items-baseline gap-1">
+                    <span id="stat-avg-temp" class="font-mono text-xl sm:text-2xl font-bold text-slate-200 tabular-nums">82.4</span>
+                    <span class="font-mono text-xs text-slate-400">°C</span>
+                </div>
+            </div>
+
+            <!-- Thermal Rate-of-Change (ΔT/Δt) -->
+            <div class="col-span-2 sm:col-span-1 bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-md">
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                    <span>THERMAL GRADIENT</span>
+                    <span class="text-cyan-400">ΔT/Δt</span>
+                </div>
+                <div class="mt-1.5 flex items-baseline justify-between gap-1">
+                    <div>
+                        <span id="stat-thermal-rate" class="font-mono text-xl sm:text-2xl font-bold text-emerald-400 tabular-nums">+0.0</span>
+                        <span class="font-mono text-xs text-slate-400">°C/min</span>
+                    </div>
+                    <span id="stat-thermal-arrow" class="text-xs font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">STEADY</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Primary Telemetry Gauges Row (RPM & Temperature) -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            
+            <!-- Card 1: Engine Speed (RPM) Gauge -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl flex flex-col justify-between relative overflow-hidden">
+                <div class="flex items-start justify-between gap-4">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+                            <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">Engine Speed (Crankshaft)</h2>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5">Hall-Effect Inductive Sensor • Range: 0 – 8,000 RPM</p>
+                    </div>
+                    <span id="rpm-zone-badge" class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-emerald-950/70 text-emerald-400 border border-emerald-800/60">
+                        NORMAL RANGE
+                    </span>
+                </div>
+
+                <!-- Radial SVG Tachometer -->
+                <div class="my-4 flex flex-col items-center justify-center relative">
+                    <svg class="w-64 h-44 sm:w-72 sm:h-48 overflow-visible" viewBox="0 0 300 190">
+                        <defs>
+                            <linearGradient id="rpmGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="#38bdf8" />
+                                <stop offset="65%" stop-color="#10b981" />
+                                <stop offset="85%" stop-color="#f59e0b" />
+                                <stop offset="100%" stop-color="#ef4444" />
+                            </linearGradient>
+                        </defs>
+                        
+                        <path d="M 30 150 A 120 120 0 0 1 270 150" fill="none" stroke="#1e293b" stroke-width="18" stroke-linecap="round" />
+                        <path id="rpm-active-arc" d="M 30 150 A 120 120 0 0 1 270 150" fill="none" stroke="url(#rpmGrad)" stroke-width="18" stroke-linecap="round" stroke-dasharray="377" stroke-dashoffset="300" class="gauge-progress" />
+
+                        <!-- Scale Labels -->
+                        <text x="22" y="172" fill="#64748b" font-size="11" font-family="JetBrains Mono" text-anchor="middle">0</text>
+                        <text x="58" y="75" fill="#64748b" font-size="11" font-family="JetBrains Mono" text-anchor="middle">2k</text>
+                        <text x="150" y="20" fill="#64748b" font-size="11" font-family="JetBrains Mono" text-anchor="middle">4k</text>
+                        <text x="242" y="75" fill="#f59e0b" font-size="11" font-family="JetBrains Mono" text-anchor="middle">6k</text>
+                        <text x="278" y="172" fill="#ef4444" font-size="11" font-family="JetBrains Mono" text-anchor="middle">8k</text>
+
+                        <!-- Needle Assembly -->
+                        <g id="rpm-needle" class="gauge-needle" style="transform: rotate(-65deg);">
+                            <polygon points="147,150 150,42 153,150" fill="#f8fafc" />
+                            <circle cx="150" cy="150" r="9" fill="#0f172a" stroke="#38bdf8" stroke-width="3" />
+                        </g>
+                    </svg>
+
+                    <!-- Digital Readout Overlay -->
+                    <div class="text-center -mt-4">
+                        <div class="flex items-baseline justify-center gap-1.5">
+                            <span id="rpm-value" class="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-white tabular-nums">1,120</span>
+                            <span class="font-mono text-sm font-semibold text-sky-400">RPM</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer Stats & Active Threshold Reference -->
+                <div class="pt-4 border-t border-slate-800/80 grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-slate-950/60 rounded-xl p-2 border border-slate-800/60">
+                        <span class="block text-[10px] uppercase tracking-wider text-slate-500">Warn Limit</span>
+                        <span id="rpm-warn-label" class="font-mono text-xs sm:text-sm font-semibold text-amber-400 tabular-nums">4,500 RPM</span>
+                    </div>
+                    <div class="bg-slate-950/60 rounded-xl p-2 border border-slate-800/60">
+                        <span class="block text-[10px] uppercase tracking-wider text-slate-500">Redline Limit</span>
+                        <span id="rpm-crit-label" class="font-mono text-xs sm:text-sm font-semibold text-red-400 tabular-nums">6,500 RPM</span>
+                    </div>
+                    <div class="bg-slate-950/60 rounded-xl p-2 border border-slate-800/60">
+                        <span class="block text-[10px] uppercase tracking-wider text-slate-500">Session Min</span>
+                        <span id="rpm-min" class="font-mono text-xs sm:text-sm font-semibold text-slate-300 tabular-nums">880 RPM</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 2: Engine Coolant / Block Temperature (°C) Gauge -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl flex flex-col justify-between relative overflow-hidden">
+                <div class="flex items-start justify-between gap-4">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                            <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">Engine Coolant Temperature</h2>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5">K-Type Thermocouple / MAX6675 • Range: 20°C – 140°C</p>
+                    </div>
+                    <span id="temp-zone-badge" class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-emerald-950/70 text-emerald-400 border border-emerald-800/60">
+                        OPTIMAL THERMAL
+                    </span>
+                </div>
+
+                <!-- Radial SVG Temperature Gauge -->
+                <div class="my-4 flex flex-col items-center justify-center relative">
+                    <svg class="w-64 h-44 sm:w-72 sm:h-48 overflow-visible" viewBox="0 0 300 190">
+                        <defs>
+                            <linearGradient id="tempGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="#38bdf8" />
+                                <stop offset="45%" stop-color="#10b981" />
+                                <stop offset="72%" stop-color="#f59e0b" />
+                                <stop offset="100%" stop-color="#ef4444" />
+                            </linearGradient>
+                        </defs>
+                        
+                        <path d="M 30 150 A 120 120 0 0 1 270 150" fill="none" stroke="#1e293b" stroke-width="18" stroke-linecap="round" />
+                        <path id="temp-active-arc" d="M 30 150 A 120 120 0 0 1 270 150" fill="none" stroke="url(#tempGrad)" stroke-width="18" stroke-linecap="round" stroke-dasharray="377" stroke-dashoffset="200" class="gauge-progress" />
+
+                        <!-- Scale Labels (20°C to 140°C) -->
+                        <text x="22" y="172" fill="#38bdf8" font-size="11" font-family="JetBrains Mono" text-anchor="middle">20°</text>
+                        <text x="58" y="75" fill="#64748b" font-size="11" font-family="JetBrains Mono" text-anchor="middle">50°</text>
+                        <text x="150" y="20" fill="#10b981" font-size="11" font-family="JetBrains Mono" text-anchor="middle">80°</text>
+                        <text x="242" y="75" fill="#f59e0b" font-size="11" font-family="JetBrains Mono" text-anchor="middle">110°</text>
+                        <text x="278" y="172" fill="#ef4444" font-size="11" font-family="JetBrains Mono" text-anchor="middle">140°</text>
+
+                        <!-- Needle Assembly -->
+                        <g id="temp-needle" class="gauge-needle" style="transform: rotate(0deg);">
+                            <polygon points="147,150 150,42 153,150" fill="#f8fafc" />
+                            <circle cx="150" cy="150" r="9" fill="#0f172a" stroke="#f59e0b" stroke-width="3" />
+                        </g>
+                    </svg>
+
+                    <!-- Digital Readout Overlay -->
+                    <div class="text-center -mt-4">
+                        <div class="flex items-baseline justify-center gap-1.5">
+                            <span id="temp-value" class="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-white tabular-nums">82.4</span>
+                            <span class="font-mono text-sm font-semibold text-amber-400">°C</span>
+                            <span id="temp-trend-indicator" class="ml-1.5 text-xs font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300" title="Thermal Rate of Change">
+                                → STABLE
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer Stats & Active Threshold Reference -->
+                <div class="pt-4 border-t border-slate-800/80 grid grid-cols-3 gap-2 text-center">
+                    <div class="bg-slate-950/60 rounded-xl p-2 border border-slate-800/60">
+                        <span class="block text-[10px] uppercase tracking-wider text-slate-500">Warn Limit</span>
+                        <span id="temp-warn-label" class="font-mono text-xs sm:text-sm font-semibold text-amber-400 tabular-nums">95.0 °C</span>
+                    </div>
+                    <div class="bg-slate-950/60 rounded-xl p-2 border border-slate-800/60">
+                        <span class="block text-[10px] uppercase tracking-wider text-slate-500">Overheat Limit</span>
+                        <span id="temp-crit-label" class="font-mono text-xs sm:text-sm font-semibold text-red-400 tabular-nums">105.0 °C</span>
+                    </div>
+                    <div class="bg-slate-950/60 rounded-xl p-2 border border-slate-800/60">
+                        <span class="block text-[10px] uppercase tracking-wider text-slate-500">Session Min</span>
+                        <span id="temp-min" class="font-mono text-xs sm:text-sm font-semibold text-slate-300 tabular-nums">82.4 °C</span>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- Real-Time Dual-Axis Telemetry Trend Graph -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                    <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-200 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path>
+                        </svg>
+                        Live Dual-Axis Telemetry Correlation (10s Step Interval)
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-0.5">Comparing Rotational Speed (RPM) vs. Thermal Response (°C) sampled every 10 seconds</p>
+                </div>
+
+                <!-- Custom Legend Pills -->
+                <div class="flex items-center gap-3 text-xs font-mono">
+                    <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-950/50 border border-sky-800/60 text-sky-300">
+                        <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+                        Engine Speed (RPM)
+                    </div>
+                    <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-950/50 border border-amber-800/60 text-amber-300">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                        Coolant Temp (°C)
+                    </div>
+                </div>
+            </div>
+
+            <!-- Responsive Chart Container -->
+            <div class="relative w-full h-64 sm:h-72">
+                <canvas id="telemetryChart"></canvas>
+            </div>
+        </section>
+
+        <!-- Custom Safety Thresholds & Engine Profile Configuration Panel -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
+                <div>
+                    <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-200 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                        </svg>
+                        Custom Safety Thresholds &amp; Engine Profile
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-0.5">Dynamically configure fault trigger limits or switch between Petrol &amp; Diesel engine calibration profiles</p>
+                </div>
+
+                <!-- Engine Profile Switcher -->
+                <div class="flex items-center gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                    <button id="profile-petrol-btn" type="button" class="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-mono font-semibold transition cursor-pointer">
+                        Petrol Engine (SI)
+                    </button>
+                    <button id="profile-diesel-btn" type="button" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-xs font-mono font-semibold transition cursor-pointer">
+                        Diesel Engine (CI)
+                    </button>
+                </div>
+            </div>
+
+            <!-- 4 Threshold Sliders -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-4">
+                <!-- RPM Warning Limit -->
+                <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5 space-y-2">
+                    <div class="flex justify-between items-center text-xs font-mono">
+                        <span class="text-slate-400">RPM Warning</span>
+                        <span id="cfg-rpm-warn-val" class="text-amber-400 font-bold">4,500 RPM</span>
+                    </div>
+                    <input id="cfg-rpm-warn" type="range" min="2500" max="6000" step="100" value="4500" class="w-full">
+                </div>
+
+                <!-- RPM Critical / Redline Limit -->
+                <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5 space-y-2">
+                    <div class="flex justify-between items-center text-xs font-mono">
+                        <span class="text-slate-400">RPM Redline</span>
+                        <span id="cfg-rpm-crit-val" class="text-red-400 font-bold">6,500 RPM</span>
+                    </div>
+                    <input id="cfg-rpm-crit" type="range" min="3500" max="7800" step="100" value="6500" class="w-full">
+                </div>
+
+                <!-- Temp Warning Limit -->
+                <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5 space-y-2">
+                    <div class="flex justify-between items-center text-xs font-mono">
+                        <span class="text-slate-400">Temp Warning</span>
+                        <span id="cfg-temp-warn-val" class="text-amber-400 font-bold">95 °C</span>
+                    </div>
+                    <input id="cfg-temp-warn" type="range" min="75" max="110" step="1" value="95" class="w-full">
+                </div>
+
+                <!-- Temp Critical / Overheat Limit -->
+                <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5 space-y-2">
+                    <div class="flex justify-between items-center text-xs font-mono">
+                        <span class="text-slate-400">Temp Critical</span>
+                        <span id="cfg-temp-crit-val" class="text-red-400 font-bold">105 °C</span>
+                    </div>
+                    <input id="cfg-temp-crit" type="range" min="85" max="130" step="1" value="105" class="w-full">
+                </div>
+            </div>
+        </section>
+
+        <!-- Bottom Section: Event & Diagnostic Console Log + Live Data Logger Table -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Left (5 cols): Automated Event & Diagnostic Console Log -->
+            <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                    <div>
+                        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-200 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                            </svg>
+                            Event &amp; Diagnostic Console
+                        </h2>
+                        <p class="text-xs text-slate-500">Ignition, fan overrides, state transitions &amp; faults</p>
+                    </div>
+                    <button id="clear-alerts-btn" type="button" class="text-xs text-slate-400 hover:text-slate-200 px-2.5 py-1 rounded-lg bg-slate-850 border border-slate-800 transition cursor-pointer">
+                        Clear Log
+                    </button>
+                </div>
+
+                <!-- Scrollable Event Console -->
+                <div id="alert-log-container" class="flex-1 bg-slate-950 border border-slate-800/90 rounded-xl p-3 font-mono text-xs space-y-2 max-h-72 overflow-y-auto">
+                    <div class="text-slate-400 flex items-start gap-2">
+                        <span class="text-emerald-400 shrink-0">[ROTONEX]</span>
+                        <span>Telemetry acquisition initialized. Monitoring RPM &amp; Coolant Temp thresholds...</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right (7 cols): Live Data Logger & CSV Export -->
+            <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+                    <div>
+                        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-200 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                            </svg>
+                            Session Telemetry Data Logger
+                        </h2>
+                        <p class="text-xs text-slate-500">
+                            Recorded samples: <span id="sample-count" class="font-mono text-slate-300">0</span> rows (10s interval / 0.1 Hz)
+                        </p>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <button id="export-csv-btn" type="button" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs font-semibold shadow-lg shadow-emerald-600/20 transition cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                            </svg>
+                            Export CSV
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Data Table -->
+                <div class="flex-1 overflow-x-auto overflow-y-auto max-h-72 border border-slate-800 rounded-xl bg-slate-950">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="sticky top-0 bg-slate-900 border-b border-slate-800 text-[11px] font-mono uppercase text-slate-400">
+                            <tr>
+                                <th class="py-2.5 px-3">Timestamp</th>
+                                <th class="py-2.5 px-3">Throttle</th>
+                                <th class="py-2.5 px-3">Engine RPM</th>
+                                <th class="py-2.5 px-3">Coolant Temp</th>
+                                <th class="py-2.5 px-3">Diagnostics</th>
+                            </tr>
+                        </thead>
+                        <tbody id="telemetry-table-body" class="divide-y divide-slate-800/60 font-mono text-xs text-slate-300">
+                            <!-- Rows injected dynamically via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- Architecture & Hardware Specs Modal (For Viva Presentation) -->
+    <div id="arch-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full p-5 sm:p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                    <span class="text-[11px] font-mono uppercase tracking-wider text-sky-400">SYSTEM ARCHITECTURE &amp; HARDWARE PIPELINE</span>
+                    <h3 class="text-lg sm:text-xl font-bold text-white mt-0.5">Rotonex IoT Telemetry Stack</h3>
+                </div>
+                <button id="close-arch-btn" type="button" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Visual Pipeline Diagram -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3 items-stretch">
+                <!-- Stage 1 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+                    <div>
+                        <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800">01. SENSING LAYER</span>
+                        <h4 class="text-sm font-bold text-white mt-2">Engine Transducers</h4>
+                        <ul class="text-xs text-slate-400 mt-1.5 space-y-1.5 list-disc list-inside">
+                            <li><strong class="text-slate-200">A3144 Hall-Effect Sensor:</strong> Counts flywheel magnet pulses for RPM.</li>
+                            <li><strong class="text-slate-200">K-Type Thermocouple + MAX6675:</strong> High-temp block/coolant sensing via SPI.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Stage 2 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+                    <div>
+                        <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">02. EDGE MCU</span>
+                        <h4 class="text-sm font-bold text-white mt-2">ESP32 Microcontroller</h4>
+                        <ul class="text-xs text-slate-400 mt-1.5 space-y-1.5 list-disc list-inside">
+                            <li>Hardware interrupt ISR calculates pulse frequency $\rightarrow$ RPM.</li>
+                            <li>Cold-junction compensated ADC/SPI reading at 5 Hz.</li>
+                            <li>Relay output triggers radiator cooling fan override.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Stage 3 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+                    <div>
+                        <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">03. TRANSPORT</span>
+                        <h4 class="text-sm font-bold text-white mt-2">WebSocket / MQTT</h4>
+                        <ul class="text-xs text-slate-400 mt-1.5 space-y-1.5 list-disc list-inside">
+                            <li>Lightweight JSON telemetry packets streamed over Wi-Fi.</li>
+                            <li>Sub-100ms latency bidirectional command channel for ignition kill &amp; fan control.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Stage 4 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+                    <div>
+                        <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">04. CLIENT UI</span>
+                        <h4 class="text-sm font-bold text-white mt-2">Rotonex Web App</h4>
+                        <ul class="text-xs text-slate-400 mt-1.5 space-y-1.5 list-disc list-inside">
+                            <li>Real-time SVG gauges &amp; Chart.js dual-axis plotting.</li>
+                            <li>Cross-parameter fault engine &amp; CSV session export.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Technical Specifications Table -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+                <h4 class="text-xs font-mono uppercase tracking-wider text-slate-400 mb-2.5">Sensor &amp; Acquisition Specifications</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+                    <div class="flex justify-between border-b border-slate-800/80 pb-1.5">
+                        <span class="text-slate-400">RPM Measurement Range:</span>
+                        <span class="text-sky-300">0 – 8,000 RPM (±5 RPM)</span>
+                    </div>
+                    <div class="flex justify-between border-b border-slate-800/80 pb-1.5">
+                        <span class="text-slate-400">Thermal Sensing Range:</span>
+                        <span class="text-amber-300">20°C – 140°C (±0.25°C res)</span>
+                    </div>
+                    <div class="flex justify-between border-b border-slate-800/80 pb-1.5">
+                        <span class="text-slate-400">Telemetry Transmission:</span>
+                        <span class="text-slate-200">10-Second Interval (0.1 Hz)</span>
+                    </div>
+                    <div class="flex justify-between border-b border-slate-800/80 pb-1.5">
+                        <span class="text-slate-400">Safe Restart Threshold:</span>
+                        <span class="text-emerald-300">85.0°C Thermal Lockout</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-800/80 bg-slate-900/60 backdrop-blur-sm py-5 px-4 sm:px-6 lg:px-8 mt-6">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+            <p class="text-xs text-slate-500 text-center sm:text-left">
+                Undergraduate Minor Project • <span class="text-slate-300 font-semibold">Rotonex</span> — Online Monitoring of Internal Combustion (IC) Engines
+            </p>
+
+            <!-- Stylish Signature Badge -->
+            <div class="group relative inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-slate-950/90 border border-slate-800 hover:border-sky-500/50 shadow-lg shadow-sky-500/5 transition-all duration-300">
+                <span class="relative flex h-2 w-2">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-2 w-2 bg-sky-500"></span>
+                </span>
+                <span class="text-[11px] font-mono uppercase tracking-widest text-slate-400">
+                    Designed by
+                </span>
+                <span class="text-xs sm:text-sm font-mono font-bold tracking-wide bg-gradient-to-r from-sky-400 via-cyan-300 to-indigo-400 bg-clip-text text-transparent drop-shadow-[0_0_8px_rgba(56,189,248,0.35)]">
+                    Ankur Tiwari
+                </span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Application Logic & Physics Simulation Engine -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // ==========================================
+            // 1. SIMULATION STATE & DYNAMIC THRESHOLDS
+            // ==========================================
+            const CONFIG = {
+                rpmMin: 0,
+                rpmMax: 8000,
+                rpmIdle: 880,
+                rpmWarn: 4500,           // Dynamically adjustable
+                rpmCritical: 6500,       // Dynamically adjustable
+                tempMin: 20,
+                tempMax: 140,
+                tempAmbient: 30,         // 30°C ambient testbench environment
+                tempColdLimit: 55,       // Below this = Cold Engine
+                tempSafeRestart: 85.0,   // Safe Restart Threshold (°C)
+                tempWarn: 95,            // Dynamically adjustable
+                tempCritical: 105,       // Dynamically adjustable
+                sampleIntervalSec: 10,   // Telemetry packet interval (10 seconds)
+                maxChartPoints: 36,      // 36 points * 10s = 6-minute rolling window
+                maxLogRows: 500
+            };
+
+            const state = {
+                ignitionOn: true,
+                thermalLockoutActive: false,
+                throttle: 15,
+                currentRpm: 1120,
+                currentTemp: 82.4,
+                coolingFanMode: 'AUTO',  // 'AUTO' or 'FORCE_ON'
+                overheatFaultForced: false,
+                
+                // 10-Second Sampling Countdown
+                secondsUntilNextSample: CONFIG.sampleIntervalSec,
+                
+                // Session Analytics
+                runtimeSeconds: 0,
+                sampleCount: 0,
+                rpmSum: 0,
+                tempSum: 0,
+                minRpm: 1120,
+                maxRpm: 1120,
+                minTemp: 82.4,
+                maxTemp: 82.4,
+                tempHistoryForRate: [],  // Stores { timeMs, temp } for ΔT/Δt (°C/min)
+                
+                // Diagnostics & Audio Alarm
+                audioAlarmEnabled: false,
+                audioCtx: null,
+                lastDiagKey: null,
+                lastAlertLogTime: 0,
+                recordedData: []
+            };
+
+            // ==========================================
+            // 2. DOM ELEMENT REFERENCES
+            // ==========================================
+            const el = {
+                // Header
+                connectionBadge: document.getElementById('connection-badge'),
+                statusPing: document.getElementById('status-ping'),
+                statusDot: document.getElementById('status-dot'),
+                connectionText: document.getElementById('connection-text'),
+                nextSampleCountdown: document.getElementById('next-sample-countdown'),
+                runtimeDisplay: document.getElementById('runtime-display'),
+                audioAlarmBtn: document.getElementById('audio-alarm-btn'),
+                audioIcon: document.getElementById('audio-icon'),
+                audioBtnText: document.getElementById('audio-btn-text'),
+                openArchBtn: document.getElementById('open-arch-btn'),
+                headerExportCsvBtn: document.getElementById('header-export-csv-btn'),
+
+                // Architecture Modal
+                archModal: document.getElementById('arch-modal'),
+                closeArchBtn: document.getElementById('close-arch-btn'),
+
+                // Smart Diagnostics Banner
+                smartDiagBanner: document.getElementById('smart-diag-banner'),
+                diagIconBox: document.getElementById('diag-icon-box'),
+                diagIcon: document.getElementById('diag-icon'),
+                diagTitle: document.getElementById('diag-title'),
+                diagDesc: document.getElementById('diag-desc'),
+                muteAlarmQuickBtn: document.getElementById('mute-alarm-quick-btn'),
+                normalizeEngineBtn: document.getElementById('normalize-engine-btn'),
+
+                // Thermal Cooldown & Safe Restart Card
+                cooldownLockBanner: document.getElementById('cooldown-lock-banner'),
+                cooldownBadge: document.getElementById('cooldown-badge'),
+                cooldownTitle: document.getElementById('cooldown-title'),
+                cooldownSubtext: document.getElementById('cooldown-subtext'),
+                cooldownCurrTemp: document.getElementById('cooldown-curr-temp'),
+                cooldownTargetTemp: document.getElementById('cooldown-target-temp'),
+                cooldownRateNote: document.getElementById('cooldown-rate-note'),
+                safeRestartTimer: document.getElementById('safe-restart-timer'),
+
+                // Controls
+                ignitionBtn: document.getElementById('ignition-btn'),
+                ignitionBtnText: document.getElementById('ignition-btn-text'),
+                coolingToggleBtn: document.getElementById('cooling-toggle-btn'),
+                fanIcon: document.getElementById('fan-icon'),
+                coolingStatusText: document.getElementById('cooling-status-text'),
+                throttleSlider: document.getElementById('throttle-slider'),
+                throttleDisplay: document.getElementById('throttle-display'),
+                throttleLockNote: document.getElementById('throttle-lock-note'),
+                presetBtns: document.querySelectorAll('.preset-btn'),
+
+                // Session Analytics Cards
+                statPeakRpm: document.getElementById('stat-peak-rpm'),
+                statAvgRpm: document.getElementById('stat-avg-rpm'),
+                statPeakTemp: document.getElementById('stat-peak-temp'),
+                statAvgTemp: document.getElementById('stat-avg-temp'),
+                statThermalRate: document.getElementById('stat-thermal-rate'),
+                statThermalArrow: document.getElementById('stat-thermal-arrow'),
+
+                // RPM Gauge
+                rpmZoneBadge: document.getElementById('rpm-zone-badge'),
+                rpmActiveArc: document.getElementById('rpm-active-arc'),
+                rpmNeedle: document.getElementById('rpm-needle'),
+                rpmValue: document.getElementById('rpm-value'),
+                rpmWarnLabel: document.getElementById('rpm-warn-label'),
+                rpmCritLabel: document.getElementById('rpm-crit-label'),
+                rpmMin: document.getElementById('rpm-min'),
+
+                // Temp Gauge
+                tempZoneBadge: document.getElementById('temp-zone-badge'),
+                tempActiveArc: document.getElementById('temp-active-arc'),
+                tempNeedle: document.getElementById('temp-needle'),
+                tempValue: document.getElementById('temp-value'),
+                tempTrend: document.getElementById('temp-trend-indicator'),
+                tempWarnLabel: document.getElementById('temp-warn-label'),
+                tempCritLabel: document.getElementById('temp-crit-label'),
+                tempMin: document.getElementById('temp-min'),
+
+                // Custom Threshold Controls
+                profilePetrolBtn: document.getElementById('profile-petrol-btn'),
+                profileDieselBtn: document.getElementById('profile-diesel-btn'),
+                cfgRpmWarn: document.getElementById('cfg-rpm-warn'),
+                cfgRpmWarnVal: document.getElementById('cfg-rpm-warn-val'),
+                cfgRpmCrit: document.getElementById('cfg-rpm-crit'),
+                cfgRpmCritVal: document.getElementById('cfg-rpm-crit-val'),
+                cfgTempWarn: document.getElementById('cfg-temp-warn'),
+                cfgTempWarnVal: document.getElementById('cfg-temp-warn-val'),
+                cfgTempCrit: document.getElementById('cfg-temp-crit'),
+                cfgTempCritVal: document.getElementById('cfg-temp-crit-val'),
+
+                // Logs & Table
+                alertLogContainer: document.getElementById('alert-log-container'),
+                clearAlertsBtn: document.getElementById('clear-alerts-btn'),
+                telemetryTableBody: document.getElementById('telemetry-table-body'),
+                sampleCount: document.getElementById('sample-count'),
+                exportCsvBtn: document.getElementById('export-csv-btn')
+            };
+
+            // ==========================================
+            // 3. WEB AUDIO SYNTHESIZER FOR CRITICAL ALARMS
+            // ==========================================
+            function triggerAlarmBeep() {
+                if (!state.audioAlarmEnabled) return;
+                try {
+                    if (!state.audioCtx) {
+                        const AudioContext = window.AudioContext || window.webkitAudioContext;
+                        state.audioCtx = new AudioContext();
+                    }
+                    if (state.audioCtx.state === 'suspended') {
+                        state.audioCtx.resume();
+                    }
+
+                    const osc = state.audioCtx.createOscillator();
+                    const gain = state.audioCtx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(880, state.audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(620, state.audioCtx.currentTime + 0.18);
+
+                    gain.gain.setValueAtTime(0.08, state.audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.2);
+
+                    osc.connect(gain);
+                    gain.connect(state.audioCtx.destination);
+
+                    osc.start();
+                    osc.stop(state.audioCtx.currentTime + 0.21);
+                } catch (err) {
+                    // Ignore audio context restrictions if blocked
+                }
+            }
+
+            // ==========================================
+            // 4. CHART.JS DUAL-AXIS INITIALIZATION (10s STEPS)
+            // ==========================================
+            const ctx = document.getElementById('telemetryChart').getContext('2d');
+            
+            const initialLabels = [];
+            const initialRpmData = [];
+            const initialTempData = [];
+            const now = Date.now();
+            // Seed 12 historical points spaced 10 seconds apart
+            for (let i = 12; i > 0; i--) {
+                const t = new Date(now - i * 10000);
+                initialLabels.push(formatTime(t));
+                initialRpmData.push(Math.round(1110 + (Math.random() - 0.5) * 30));
+                initialTempData.push(Number((82.2 + (Math.random() - 0.5) * 0.2).toFixed(1)));
+            }
+
+            const telemetryChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: initialLabels,
+                    datasets: [
+                        {
+                            label: 'Engine Speed (RPM)',
+                            data: initialRpmData,
+                            borderColor: '#38bdf8',
+                            backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                            borderWidth: 2.2,
+                            pointRadius: 3,
+                            pointBackgroundColor: '#38bdf8',
+                            pointHoverRadius: 5,
+                            tension: 0.25,
+                            fill: true,
+                            yAxisID: 'yRpm'
+                        },
+                        {
+                            label: 'Coolant Temp (°C)',
+                            data: initialTempData,
+                            borderColor: '#f59e0b',
+                            backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                            borderWidth: 2.2,
+                            pointRadius: 3,
+                            pointBackgroundColor: '#f59e0b',
+                            pointHoverRadius: 5,
+                            tension: 0.25,
+                            fill: false,
+                            yAxisID: 'yTemp'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 350 },
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            titleColor: '#94a3b8',
+                            bodyColor: '#f8fafc',
+                            borderColor: '#334155',
+                            borderWidth: 1,
+                            padding: 10,
+                            titleFont: { family: 'JetBrains Mono', size: 11 },
+                            bodyFont: { family: 'JetBrains Mono', size: 12 }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(30, 41, 59, 0.6)', drawBorder: false },
+                            ticks: {
+                                color: '#64748b',
+                                font: { family: 'JetBrains Mono', size: 10 },
+                                maxTicksLimit: 9
+                            }
+                        },
+                        yRpm: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            min: 0,
+                            max: 8000,
+                            title: {
+                                display: true,
+                                text: 'RPM',
+                                color: '#38bdf8',
+                                font: { family: 'JetBrains Mono', size: 11, weight: 'bold' }
+                            },
+                            grid: { color: 'rgba(30, 41, 59, 0.6)' },
+                            ticks: {
+                                color: '#38bdf8',
+                                font: { family: 'JetBrains Mono', size: 10 },
+                                stepSize: 2000
+                            }
+                        },
+                        yTemp: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            min: 20,
+                            max: 140,
+                            title: {
+                                display: true,
+                                text: 'TEMP (°C)',
+                                color: '#f59e0b',
+                                font: { family: 'JetBrains Mono', size: 11, weight: 'bold' }
+                            },
+                            grid: { drawOnChartArea: false },
+                            ticks: {
+                                color: '#f59e0b',
+                                font: { family: 'JetBrains Mono', size: 10 },
+                                stepSize: 20
+                            }
+                        }
+                    }
+                }
+            });
+
+            // ==========================================
+            // 5. HELPER UTILITIES
+            // ==========================================
+            function formatTime(dateObj) {
+                return dateObj.toTimeString().split(' ')[0];
+            }
+
+            function formatDuration(totalSec) {
+                const hrs = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+                const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+                const secs = String(totalSec % 60).padStart(2, '0');
+                return `${hrs}:${mins}:${secs}`;
+            }
+
+            function formatMinutesSeconds(totalSec) {
+                const safeSec = Math.max(0, Math.ceil(totalSec));
+                const mins = String(Math.floor(safeSec / 60)).padStart(2, '0');
+                const secs = String(safeSec % 60).padStart(2, '0');
+                return `${mins}:${secs}`;
+            }
+
+            function clamp(val, min, max) {
+                return Math.min(Math.max(val, min), max);
+            }
+
+            // ==========================================
+            // 6. REALISTIC SLOW THERMAL COOLDOWN & PHYSICS
+            // ==========================================
+            /**
+             * Computes instantaneous cooling rate (°C/sec) based on Newton's Law of Cooling
+             * calibrated to realistic engine block thermal mass:
+             * - Passive ambient cooling (AUTO when OFF): ~0.04 to 0.08 °C/sec
+             * - Fan-assisted cooling (FORCE_ON): ~0.14 to 0.22 °C/sec
+             */
+            function getCoolingRatePerSecond(temp, fanMode) {
+                const deltaAmbient = Math.max(5, temp - CONFIG.tempAmbient);
+                if (fanMode === 'FORCE_ON') {
+                    // Scaled ~0.14 to 0.22 °C/sec across normal operating-to-overheat range
+                    return clamp(0.06 + deltaAmbient * 0.0018, 0.14, 0.22);
+                } else {
+                    // Passive convective cooling: ~0.04 to 0.08 °C/sec
+                    return clamp(0.015 + deltaAmbient * 0.00075, 0.04, 0.08);
+                }
+            }
+
+            /**
+             * Integrates Newton's Law of Cooling step-by-step to compute exact
+             * estimated seconds required to cool from currentTemp down to targetTemp (85.0°C)
+             */
+            function estimateSafeRestartSeconds(currentTemp, targetTemp, fanMode) {
+                if (currentTemp <= targetTemp) return 0;
+                let simTemp = currentTemp;
+                let seconds = 0;
+                const maxGuard = 7200; // Cap at 2 hours safety guard
+                while (simTemp > targetTemp && seconds < maxGuard) {
+                    const rate = getCoolingRatePerSecond(simTemp, fanMode);
+                    simTemp -= rate;
+                    seconds += 1;
+                }
+                return seconds;
+            }
+
+            function stepEnginePhysics(dt) {
+                const isForceCooling = state.coolingFanMode === 'FORCE_ON';
+
+                if (!state.ignitionOn) {
+                    // Engine OFF: Crankshaft spins down quickly to 0 RPM
+                    state.currentRpm += (0 - state.currentRpm) * Math.min(1, 2.5 * dt);
+                    if (state.currentRpm < 15) state.currentRpm = 0;
+
+                    // Realistic slow thermal cooldown toward ambient (30°C)
+                    if (state.currentTemp > CONFIG.tempAmbient) {
+                        const coolRate = getCoolingRatePerSecond(state.currentTemp, state.coolingFanMode);
+                        state.currentTemp = Math.max(CONFIG.tempAmbient, state.currentTemp - coolRate * dt);
+                    }
+                } else {
+                    // Engine RUNNING: Target RPM from Throttle
+                    const baseTargetRpm = CONFIG.rpmIdle + (state.throttle / 100) * 6550;
+                    state.currentRpm += (baseTargetRpm - state.currentRpm) * Math.min(1, 1.8 * dt);
+
+                    if (state.overheatFaultForced) {
+                        // Gradual heat soak climb during forced overheat demo
+                        const targetFaultTemp = Math.max(CONFIG.tempCritical + 9, 114.0);
+                        state.currentTemp += (targetFaultTemp - state.currentTemp) * 0.045 * dt;
+                    } else {
+                        const loadFactor = (state.currentRpm / CONFIG.rpmMax) * 0.65 + (state.throttle / 100) * 0.35;
+                        // Equilibrium temp: ~76°C at idle, up to ~106°C under heavy load in AUTO, lower with FORCE_ON
+                        const rawEq = 75 + loadFactor * 32;
+                        const equilibriumTemp = isForceCooling ? Math.max(66, rawEq - 11) : rawEq;
+
+                        if (state.currentTemp < equilibriumTemp) {
+                            // Gradual thermal warm-up under combustion load
+                            const heatUpRate = 0.04 + (equilibriumTemp - state.currentTemp) * 0.008;
+                            state.currentTemp = Math.min(equilibriumTemp, state.currentTemp + heatUpRate * dt);
+                        } else if (state.currentTemp > equilibriumTemp) {
+                            // Realistic slow cooldown when throttle is lowered
+                            const coolRate = getCoolingRatePerSecond(state.currentTemp, state.coolingFanMode);
+                            state.currentTemp = Math.max(equilibriumTemp, state.currentTemp - coolRate * dt);
+                        }
+                    }
+                }
+
+                state.currentTemp = clamp(state.currentTemp, CONFIG.tempMin, CONFIG.tempMax);
+            }
+
+            // ==========================================
+            // 7. SAFE RESTART LOCKOUT & COOLDOWN UI
+            // ==========================================
+            function updateCooldownAndLockoutUI() {
+                const isOverheated = state.currentTemp >= CONFIG.tempCritical;
+                const isCoolingDownHot = !state.ignitionOn && state.currentTemp > CONFIG.tempSafeRestart;
+
+                // Engage thermal lockout if overheated or shut down while above 85.0°C
+                if (isOverheated || isCoolingDownHot) {
+                    state.thermalLockoutActive = true;
+                } else if (state.thermalLockoutActive && state.currentTemp <= CONFIG.tempSafeRestart) {
+                    state.thermalLockoutActive = false;
+                    addAlertLog(
+                        'RESOLVED',
+                        `Engine cooled to ${state.currentTemp.toFixed(1)}°C (≤ ${CONFIG.tempSafeRestart.toFixed(1)}°C). Ignition lockout cleared — safe to restart.`,
+                        formatTime(new Date())
+                    );
+                }
+
+                if (state.thermalLockoutActive) {
+                    el.cooldownLockBanner.classList.remove('hidden');
+                    el.cooldownCurrTemp.textContent = state.currentTemp.toFixed(1);
+                    el.cooldownTargetTemp.textContent = CONFIG.tempSafeRestart.toFixed(1);
+
+                    const currentCoolRate = getCoolingRatePerSecond(state.currentTemp, state.coolingFanMode);
+                    el.cooldownRateNote.textContent = `Cooling: ~${currentCoolRate.toFixed(2)} °C/s (${state.coolingFanMode === 'FORCE_ON' ? 'FORCE ON' : 'AUTO'})`;
+
+                    const estSeconds = estimateSafeRestartSeconds(
+                        state.currentTemp,
+                        CONFIG.tempSafeRestart,
+                        state.coolingFanMode
+                    );
+                    el.safeRestartTimer.textContent = formatMinutesSeconds(estSeconds);
+
+                    if (isOverheated && state.ignitionOn) {
+                        el.cooldownBadge.textContent = 'CRITICAL OVERHEAT LOCKOUT';
+                        el.cooldownBadge.className = 'text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-red-950 text-red-300 border border-red-700 font-semibold animate-pulse';
+                        el.cooldownTitle.textContent = `Shut Down Engine to Begin Cooldown to ${CONFIG.tempSafeRestart.toFixed(1)}°C`;
+                    } else {
+                        el.cooldownBadge.textContent = 'THERMAL COOLDOWN ACTIVE';
+                        el.cooldownBadge.className = 'text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-700/80 font-semibold';
+                        el.cooldownTitle.textContent = `Ignition Locked Until Safe Restart Threshold (${CONFIG.tempSafeRestart.toFixed(1)}°C)`;
+                    }
+
+                    // Lock Start Engine button if ignition is OFF while above 85°C
+                    if (!state.ignitionOn) {
+                        el.ignitionBtn.disabled = true;
+                        el.ignitionBtn.className = 'w-full py-2 px-3 rounded-lg bg-slate-800 border border-amber-700/70 text-amber-300 text-[11px] font-mono font-bold flex items-center justify-center gap-1.5 cursor-not-allowed opacity-90';
+                        el.ignitionBtnText.textContent = `LOCKED (>${CONFIG.tempSafeRestart}°C)`;
+                    }
+                } else {
+                    el.cooldownLockBanner.classList.add('hidden');
+                    if (!state.ignitionOn) {
+                        el.ignitionBtn.disabled = false;
+                        el.ignitionBtn.className = 'w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/60 text-white text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-lg shadow-emerald-600/20';
+                        el.ignitionBtnText.textContent = 'START ENGINE';
+                    }
+                }
+            }
+
+            // ==========================================
+            // 8. SESSION ANALYTICS & GAUGE UPDATES (10s PACKET)
+            // ==========================================
+            function updateAnalyticsAndGauges(rpm, temp) {
+                const nowMs = Date.now();
+
+                // Track ΔT/Δt (°C/min) across recent 10s telemetry samples
+                state.tempHistoryForRate.push({ timeMs: nowMs, temp: temp });
+                while (state.tempHistoryForRate.length > 4) {
+                    state.tempHistoryForRate.shift();
+                }
+
+                let ratePerMin = 0;
+                if (state.tempHistoryForRate.length >= 2) {
+                    const oldest = state.tempHistoryForRate[0];
+                    const newest = state.tempHistoryForRate[state.tempHistoryForRate.length - 1];
+                    const dtMin = (newest.timeMs - oldest.timeMs) / 60000;
+                    if (dtMin > 0.05) {
+                        ratePerMin = (newest.temp - oldest.temp) / dtMin;
+                    }
+                }
+
+                // Update Min/Max & Running Averages on each 10s sample
+                state.sampleCount++;
+                state.rpmSum += rpm;
+                state.tempSum += temp;
+
+                if (rpm < state.minRpm) state.minRpm = rpm;
+                if (rpm > state.maxRpm) state.maxRpm = rpm;
+                if (temp < state.minTemp) state.minTemp = temp;
+                if (temp > state.maxTemp) state.maxTemp = temp;
+
+                el.statPeakRpm.textContent = state.maxRpm.toLocaleString();
+                el.statAvgRpm.textContent = Math.round(state.rpmSum / state.sampleCount).toLocaleString();
+                el.statPeakTemp.textContent = state.maxTemp.toFixed(1);
+                el.statAvgTemp.textContent = (state.tempSum / state.sampleCount).toFixed(1);
+
+                // Thermal Rate-of-Change Card & Gauge Trend Badge
+                const sign = ratePerMin > 0.15 ? '+' : '';
+                el.statThermalRate.textContent = `${sign}${ratePerMin.toFixed(1)}`;
+                if (ratePerMin > 0.8) {
+                    el.statThermalRate.className = 'font-mono text-xl sm:text-2xl font-bold text-amber-400 tabular-nums';
+                    el.statThermalArrow.textContent = '↑ HEATING';
+                    el.statThermalArrow.className = 'text-xs font-mono px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800';
+                    el.tempTrend.textContent = '↑ RISING';
+                    el.tempTrend.className = 'ml-1.5 text-xs font-mono px-1.5 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-800/60';
+                } else if (ratePerMin < -0.8) {
+                    el.statThermalRate.className = 'font-mono text-xl sm:text-2xl font-bold text-cyan-400 tabular-nums';
+                    el.statThermalArrow.textContent = '↓ COOLING';
+                    el.statThermalArrow.className = 'text-xs font-mono px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800';
+                    el.tempTrend.textContent = '↓ COOLING';
+                    el.tempTrend.className = 'ml-1.5 text-xs font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-800/60';
+                } else {
+                    el.statThermalRate.className = 'font-mono text-xl sm:text-2xl font-bold text-emerald-400 tabular-nums';
+                    el.statThermalArrow.textContent = 'STEADY';
+                    el.statThermalArrow.className = 'text-xs font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300';
+                    el.tempTrend.textContent = '→ STABLE';
+                    el.tempTrend.className = 'ml-1.5 text-xs font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300';
+                }
+
+                // --- RPM Gauge Update ---
+                const arcLength = 377;
+                const rpmFraction = clamp(rpm / CONFIG.rpmMax, 0, 1);
+                const rpmAngle = -90 + rpmFraction * 180;
+                el.rpmNeedle.style.transform = `rotate(${rpmAngle.toFixed(1)}deg)`;
+                el.rpmActiveArc.style.strokeDashoffset = (arcLength * (1 - rpmFraction)).toFixed(1);
+                el.rpmValue.textContent = rpm.toLocaleString();
+                el.rpmMin.textContent = `${state.minRpm.toLocaleString()} RPM`;
+
+                if (!state.ignitionOn && rpm === 0) {
+                    el.rpmZoneBadge.textContent = 'ENGINE STOPPED';
+                    el.rpmZoneBadge.className = 'px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-slate-800 text-slate-400 border border-slate-700';
+                } else if (rpm >= CONFIG.rpmCritical) {
+                    el.rpmZoneBadge.textContent = 'REDLINE CRITICAL';
+                    el.rpmZoneBadge.className = 'px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-red-950/80 text-red-400 border border-red-700 animate-pulse';
+                } else if (rpm >= CONFIG.rpmWarn) {
+                    el.rpmZoneBadge.textContent = 'HIGH REV WARNING';
+                    el.rpmZoneBadge.className = 'px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-amber-950/80 text-amber-400 border border-amber-700';
+                } else {
+                    el.rpmZoneBadge.textContent = 'NORMAL RANGE';
+                    el.rpmZoneBadge.className = 'px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-emerald-950/70 text-emerald-400 border border-emerald-800/60';
+                }
+
+                // --- Temperature Gauge Update ---
+                const tempFraction = clamp((temp - CONFIG.tempMin) / (CONFIG.tempMax - CONFIG.tempMin), 0, 1);
+                const tempAngle = -90 + tempFraction * 180;
+                el.tempNeedle.style.transform = `rotate(${tempAngle.toFixed(1)}deg)`;
+                el.tempActiveArc.style.strokeDashoffset = (arcLength * (1 - tempFraction)).toFixed(1);
+                el.tempValue.textContent = temp.toFixed(1);
+                el.tempMin.textContent = `${state.minTemp.toFixed(1)} °C`;
+
+                if (temp >= CONFIG.tempCritical) {
+                    el.tempZoneBadge.textContent = 'OVERHEAT CRITICAL';
+                    el.tempZoneBadge.className = 'px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-red-950/80 text-red-400 border border-red-700 animate-pulse';
+                } else if (temp >= CONFIG.tempWarn) {
+                    el.tempZoneBadge.textContent = 'HIGH TEMP WARNING';
+                    el.tempZoneBadge.className = 'px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-amber-950/80 text-amber-400 border border-amber-700';
+                } else if (temp < CONFIG.tempColdLimit) {
+                    el.tempZoneBadge.textContent = 'COLD / WARM-UP';
+                    el.tempZoneBadge.className = 'px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-sky-950/80 text-sky-400 border border-sky-800';
+                } else {
+                    el.tempZoneBadge.textContent = 'OPTIMAL THERMAL';
+                    el.tempZoneBadge.className = 'px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-emerald-950/70 text-emerald-400 border border-emerald-800/60';
+                }
+            }
+
+            // ==========================================
+            // 9. SMART CROSS-PARAMETER DIAGNOSTICS ENGINE
+            // ==========================================
+            function addAlertLog(level, message, timestampStr) {
+                const entry = document.createElement('div');
+                entry.className = 'flex items-start gap-2 leading-relaxed border-b border-slate-900 pb-1.5';
+                
+                let badgeClass = 'text-sky-400';
+                if (level === 'CRITICAL') badgeClass = 'text-red-400 font-bold';
+                else if (level === 'WARNING') badgeClass = 'text-amber-400 font-semibold';
+                else if (level === 'RESOLVED') badgeClass = 'text-emerald-400 font-semibold';
+
+                entry.innerHTML = `
+                    <span class="text-slate-500 shrink-0">[${timestampStr}]</span>
+                    <span class="${badgeClass} shrink-0">${level}:</span>
+                    <span class="text-slate-200">${message}</span>
+                `;
+
+                el.alertLogContainer.prepend(entry);
+                while (el.alertLogContainer.children.length > 65) {
+                    el.alertLogContainer.removeChild(el.alertLogContainer.lastChild);
+                }
+            }
+
+            function evaluateCrossParameterDiagnostics(rpm, temp, timestampStr) {
+                let diag = {
+                    key: 'OPTIMAL',
+                    severity: 'emerald',
+                    statusCode: 'OPTIMAL',
+                    title: 'OPTIMAL THERMAL EQUILIBRIUM',
+                    desc: `Crankshaft speed (${rpm.toLocaleString()} RPM) and coolant temperature (${temp.toFixed(1)}°C) are balanced within safe operating parameters.`,
+                    isCritical: false
+                };
+
+                // Priority 1: Critical Overheat or Redline Breach
+                if (temp >= CONFIG.tempCritical && rpm >= CONFIG.rpmCritical) {
+                    diag = {
+                        key: 'CRIT_DUAL',
+                        severity: 'red',
+                        statusCode: 'CRIT_FAULT',
+                        title: 'CRITICAL FAULT: OVERHEAT & REDLINE BREACH',
+                        desc: `Coolant temp (${temp.toFixed(1)}°C > ${CONFIG.tempCritical}°C) and speed (${rpm.toLocaleString()} RPM > ${CONFIG.rpmCritical.toLocaleString()} RPM) exceeded limits!`,
+                        isCritical: true
+                    };
+                } else if (temp >= CONFIG.tempCritical) {
+                    diag = {
+                        key: 'CRIT_TEMP',
+                        severity: 'red',
+                        statusCode: 'OVERHEAT',
+                        title: 'CRITICAL OVERHEAT FAULT DETECTED',
+                        desc: `Coolant temperature reached ${temp.toFixed(1)}°C (Limit: ${CONFIG.tempCritical}°C). Stop engine and allow gradual cooldown below ${CONFIG.tempSafeRestart}°C.`,
+                        isCritical: true
+                    };
+                } else if (rpm >= CONFIG.rpmCritical) {
+                    diag = {
+                        key: 'CRIT_RPM',
+                        severity: 'red',
+                        statusCode: 'REDLINE',
+                        title: 'CRITICAL OVER-SPEED (REDLINE) WARNING',
+                        desc: `Crankshaft speed reached ${rpm.toLocaleString()} RPM (Limit: ${CONFIG.rpmCritical.toLocaleString()} RPM). Reduce throttle load immediately.`,
+                        isCritical: true
+                    };
+                }
+                // Priority 2: Engine Off / Standby (with Heat Soak check above 85°C)
+                else if (!state.ignitionOn && rpm < 100) {
+                    if (temp > CONFIG.tempSafeRestart) {
+                        diag = {
+                            key: 'HEAT_SOAK_OFF',
+                            severity: 'amber',
+                            statusCode: 'COOLDOWN',
+                            title: 'THERMAL COOLDOWN LOCKOUT ACTIVE (>85.0°C)',
+                            desc: `Engine stopped (0 RPM) while block is at ${temp.toFixed(1)}°C. Restart locked until temperature drops to ${CONFIG.tempSafeRestart.toFixed(1)}°C.`,
+                            isCritical: false
+                        };
+                    } else {
+                        diag = {
+                            key: 'STANDBY',
+                            severity: 'slate',
+                            statusCode: 'STANDBY',
+                            title: 'ENGINE OFF / READY FOR IGNITION',
+                            desc: `Ignition circuit open (0 RPM). Coolant temperature at ${temp.toFixed(1)}°C (Safe ≤ ${CONFIG.tempSafeRestart}°C). Click "START ENGINE" to resume.`,
+                            isCritical: false
+                        };
+                    }
+                }
+                // Priority 3: Cross-Parameter Anomalies (Cold Revving & Low-RPM Heat Soak)
+                else if (temp < CONFIG.tempColdLimit && rpm > 3200) {
+                    diag = {
+                        key: 'COLD_REVVING',
+                        severity: 'amber',
+                        statusCode: 'COLD_REV',
+                        title: 'COLD REVVING WARNING: HIGH RPM AT LOW COOLANT TEMP',
+                        desc: `Operating at ${rpm.toLocaleString()} RPM before thermal warm-up (${temp.toFixed(1)}°C < ${CONFIG.tempColdLimit}°C) increases piston & cylinder wear.`,
+                        isCritical: false
+                    };
+                } else if (rpm < 1500 && temp >= CONFIG.tempWarn) {
+                    diag = {
+                        key: 'HEAT_SOAK_IDLE',
+                        severity: 'amber',
+                        statusCode: 'HEAT_SOAK',
+                        title: 'HEAT SOAK ALERT: HIGH TEMP AT LOW RPM',
+                        desc: `Elevated temperature (${temp.toFixed(1)}°C) during low airflow/idle (${rpm.toLocaleString()} RPM). Verify cooling fan operation.`,
+                        isCritical: false
+                    };
+                }
+                // Priority 4: Single-parameter Warnings or Warm-up
+                else if (temp >= CONFIG.tempWarn || rpm >= CONFIG.rpmWarn) {
+                    diag = {
+                        key: 'HIGH_LOAD_WARN',
+                        severity: 'amber',
+                        statusCode: 'WARNING',
+                        title: 'ELEVATED OPERATING LOAD WARNING',
+                        desc: `Approaching threshold limits (${rpm.toLocaleString()} RPM, ${temp.toFixed(1)}°C). Monitor thermal gradient closely.`,
+                        isCritical: false
+                    };
+                } else if (temp < CONFIG.tempColdLimit) {
+                    diag = {
+                        key: 'WARM_UP',
+                        severity: 'sky',
+                        statusCode: 'WARM_UP',
+                        title: 'ENGINE WARM-UP PHASE',
+                        desc: `Coolant temperature (${temp.toFixed(1)}°C) is rising toward optimal operating window (${CONFIG.tempColdLimit}°C – ${CONFIG.tempWarn}°C).`,
+                        isCritical: false
+                    };
+                }
+
+                const styles = {
+                    emerald: {
+                        banner: 'rounded-2xl border border-emerald-800/70 bg-emerald-950/30 p-4 transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4',
+                        iconBox: 'p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400 shrink-0',
+                        title: 'text-sm sm:text-base font-bold text-emerald-200 tracking-tight'
+                    },
+                    sky: {
+                        banner: 'rounded-2xl border border-sky-800/70 bg-sky-950/30 p-4 transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4',
+                        iconBox: 'p-2.5 rounded-xl bg-sky-500/20 text-sky-400 shrink-0',
+                        title: 'text-sm sm:text-base font-bold text-sky-200 tracking-tight'
+                    },
+                    slate: {
+                        banner: 'rounded-2xl border border-slate-700/80 bg-slate-900/90 p-4 transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4',
+                        iconBox: 'p-2.5 rounded-xl bg-slate-800 text-slate-400 shrink-0',
+                        title: 'text-sm sm:text-base font-bold text-slate-200 tracking-tight'
+                    },
+                    amber: {
+                        banner: 'rounded-2xl border border-amber-700/80 bg-amber-950/35 p-4 transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4',
+                        iconBox: 'p-2.5 rounded-xl bg-amber-500/20 text-amber-400 shrink-0',
+                        title: 'text-sm sm:text-base font-bold text-amber-200 tracking-tight'
+                    },
+                    red: {
+                        banner: 'rounded-2xl border p-4 critical-banner transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4',
+                        iconBox: 'p-2.5 rounded-xl bg-red-500/25 text-red-400 shrink-0',
+                        title: 'text-sm sm:text-base font-bold text-red-200 tracking-tight'
+                    }
+                };
+
+                const s = styles[diag.severity];
+                el.smartDiagBanner.className = s.banner;
+                el.diagIconBox.className = s.iconBox;
+                el.diagTitle.className = s.title;
+                el.diagTitle.textContent = diag.title;
+                el.diagDesc.textContent = diag.desc;
+
+                if (diag.isCritical) {
+                    el.normalizeEngineBtn.classList.remove('hidden');
+                    if (state.audioAlarmEnabled) {
+                        el.muteAlarmQuickBtn.classList.remove('hidden');
+                        triggerAlarmBeep();
+                    } else {
+                        el.muteAlarmQuickBtn.classList.add('hidden');
+                    }
+                } else {
+                    el.normalizeEngineBtn.classList.add('hidden');
+                    el.muteAlarmQuickBtn.classList.add('hidden');
+                }
+
+                const nowMs = Date.now();
+                if (state.lastDiagKey !== diag.key) {
+                    const logLevel = diag.severity === 'red' ? 'CRITICAL' : (diag.severity === 'amber' ? 'WARNING' : 'INFO');
+                    addAlertLog(logLevel, `${diag.title} — ${diag.desc}`, timestampStr);
+                    state.lastDiagKey = diag.key;
+                    state.lastAlertLogTime = nowMs;
+                } else if (diag.isCritical && (nowMs - state.lastAlertLogTime > 10000)) {
+                    addAlertLog('CRITICAL', `Ongoing fault: ${rpm.toLocaleString()} RPM, ${temp.toFixed(1)}°C`, timestampStr);
+                    state.lastAlertLogTime = nowMs;
+                }
+
+                return diag.statusCode;
+            }
+
+            // ==========================================
+            // 10. DATA LOGGER TABLE & CSV EXPORT
+            // ==========================================
+            function recordTelemetrySample(timestampStr, throttle, rpm, temp, status) {
+                const record = { timestamp: timestampStr, throttle, rpm, temp, status };
+                state.recordedData.push(record);
+
+                if (state.recordedData.length > CONFIG.maxLogRows) {
+                    state.recordedData.shift();
+                }
+
+                el.sampleCount.textContent = state.recordedData.length;
+
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-900/70 transition-colors';
+
+                let statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800/60">${status}</span>`;
+                if (status === 'OVERHEAT' || status === 'REDLINE' || status === 'CRIT_FAULT') {
+                    statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] bg-red-950 text-red-400 border border-red-800 font-bold">${status}</span>`;
+                } else if (status === 'WARNING' || status === 'COLD_REV' || status === 'HEAT_SOAK' || status === 'COOLDOWN') {
+                    statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] bg-amber-950 text-amber-400 border border-amber-800">${status}</span>`;
+                } else if (status === 'STANDBY' || status === 'WARM_UP') {
+                    statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] bg-sky-950 text-sky-400 border border-sky-800">${status}</span>`;
+                }
+
+                tr.innerHTML = `
+                    <td class="py-2 px-3 text-slate-400">${timestampStr}</td>
+                    <td class="py-2 px-3 text-slate-300">${state.ignitionOn ? throttle + '%' : 'OFF'}</td>
+                    <td class="py-2 px-3 text-sky-400 font-semibold">${rpm.toLocaleString()} RPM</td>
+                    <td class="py-2 px-3 text-amber-400 font-semibold">${temp.toFixed(1)} °C</td>
+                    <td class="py-2 px-3">${statusBadge}</td>
+                `;
+
+                el.telemetryTableBody.prepend(tr);
+
+                while (el.telemetryTableBody.children.length > 40) {
+                    el.telemetryTableBody.removeChild(el.telemetryTableBody.lastChild);
+                }
+            }
+
+            function exportSessionCSV() {
+                if (state.recordedData.length === 0) return;
+
+                const headers = ['Timestamp', 'Ignition_State', 'Throttle_Percent', 'Engine_Speed_RPM', 'Coolant_Temp_Celsius', 'Diagnostic_Status'];
+                const csvRows = [headers.join(',')];
+
+                for (const row of state.recordedData) {
+                    csvRows.push([
+                        row.timestamp,
+                        state.ignitionOn ? 'ON' : 'OFF',
+                        row.throttle,
+                        row.rpm,
+                        row.temp.toFixed(1),
+                        row.status
+                    ].join(','));
+                }
+
+                const csvContent = csvRows.join('\n');
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                
+                const link = document.createElement('a');
+                const fileTimestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+                link.setAttribute('href', url);
+                link.setAttribute('download', `Rotonex_IC_Engine_Telemetry_${fileTimestamp}.csv`);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+
+                addAlertLog('INFO', `Exported ${state.recordedData.length} Rotonex telemetry records to CSV.`, formatTime(new Date()));
+            }
+
+            // ==========================================
+            // 11. TELEMETRY PACKET DISPATCHER (EVERY 10 SECONDS)
+            // ==========================================
+            function emitTelemetryPacket() {
+                const jitter = state.ignitionOn ? (Math.random() - 0.5) * (20 + state.throttle * 0.3) : 0;
+                const measuredRpm = state.ignitionOn
+                    ? Math.round(clamp(state.currentRpm + jitter, 0, CONFIG.rpmMax))
+                    : (state.currentRpm < 20 ? 0 : Math.round(state.currentRpm));
+                const measuredTemp = Number(state.currentTemp.toFixed(1));
+                const timestampStr = formatTime(new Date());
+
+                // Update Gauges & Session Analytics strictly on 10s packet arrival
+                updateAnalyticsAndGauges(measuredRpm, measuredTemp);
+
+                // Push to Dual-Axis Chart
+                telemetryChart.data.labels.push(timestampStr);
+                telemetryChart.data.datasets[0].data.push(measuredRpm);
+                telemetryChart.data.datasets[1].data.push(measuredTemp);
+
+                if (telemetryChart.data.labels.length > CONFIG.maxChartPoints) {
+                    telemetryChart.data.labels.shift();
+                    telemetryChart.data.datasets[0].data.shift();
+                    telemetryChart.data.datasets[1].data.shift();
+                }
+                telemetryChart.update();
+
+                // Evaluate Diagnostics & Record to Table
+                const status = evaluateCrossParameterDiagnostics(measuredRpm, measuredTemp, timestampStr);
+                recordTelemetrySample(timestampStr, state.throttle, measuredRpm, measuredTemp, status);
+            }
+
+            // ==========================================
+            // 12. 1-SECOND BACKGROUND CLOCK & 10-SECOND PACKET LOOP
+            // ==========================================
+            setInterval(() => {
+                // Step background physics smoothly every 1 second
+                stepEnginePhysics(1.0);
+
+                // Update Runtime Clock when engine is running
+                if (state.ignitionOn) {
+                    state.runtimeSeconds++;
+                    el.runtimeDisplay.textContent = formatDuration(state.runtimeSeconds);
+                }
+
+                // Update Safe Restart Countdown & Thermal Lockout UI every second
+                updateCooldownAndLockoutUI();
+
+                // Decrement 10-second telemetry sample countdown
+                state.secondsUntilNextSample--;
+                if (state.secondsUntilNextSample <= 0) {
+                    el.nextSampleCountdown.textContent = '0s';
+                    emitTelemetryPacket();
+                    state.secondsUntilNextSample = CONFIG.sampleIntervalSec;
+                } else {
+                    el.nextSampleCountdown.textContent = `${state.secondsUntilNextSample}s`;
+                }
+            }, 1000);
+
+            // ==========================================
+            // 13. INTERACTIVE CONTROLS & EVENT LISTENERS
+            // ==========================================
+            function setIgnitionState(isOn, bypassLockout = false) {
+                const ts = formatTime(new Date());
+
+                // Enforce Safe Restart Thermal Lockout unless bypassed by Viva Preset
+                if (isOn && !bypassLockout && state.currentTemp > CONFIG.tempSafeRestart && state.thermalLockoutActive) {
+                    const rem = formatMinutesSeconds(
+                        estimateSafeRestartSeconds(state.currentTemp, CONFIG.tempSafeRestart, state.coolingFanMode)
+                    );
+                    addAlertLog(
+                        'WARNING',
+                        `Ignition blocked: Block temperature (${state.currentTemp.toFixed(1)}°C) exceeds Safe Restart limit (${CONFIG.tempSafeRestart}°C). Estimated wait: ${rem}.`,
+                        ts
+                    );
+                    return;
+                }
+
+                state.ignitionOn = isOn;
+
+                if (isOn) {
+                    state.thermalLockoutActive = false;
+                    el.ignitionBtn.disabled = false;
+                    el.ignitionBtn.className = 'w-full py-2 px-3 rounded-lg bg-red-950/80 hover:bg-red-900/90 border border-red-700/80 text-red-200 text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-inner';
+                    el.ignitionBtnText.textContent = 'STOP ENGINE';
+                    el.throttleSlider.disabled = false;
+                    el.throttleLockNote.classList.add('hidden');
+                    addAlertLog('INFO', 'Ignition engaged — cranking engine to idle speed.', ts);
+                } else {
+                    state.overheatFaultForced = false;
+                    state.throttle = 0;
+                    el.throttleSlider.value = 0;
+                    el.throttleDisplay.textContent = '0%';
+                    el.throttleSlider.disabled = true;
+                    el.throttleLockNote.classList.remove('hidden');
+
+                    if (state.currentTemp > CONFIG.tempSafeRestart) {
+                        state.thermalLockoutActive = true;
+                        addAlertLog(
+                            'WARNING',
+                            `Engine stopped at ${state.currentTemp.toFixed(1)}°C. Thermal cooldown lockout active until temperature drops to ${CONFIG.tempSafeRestart}°C.`,
+                            ts
+                        );
+                    } else {
+                        el.ignitionBtn.disabled = false;
+                        el.ignitionBtn.className = 'w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/60 text-white text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-lg shadow-emerald-600/20';
+                        el.ignitionBtnText.textContent = 'START ENGINE';
+                        addAlertLog('WARNING', 'Emergency Kill Switch activated — fuel/ignition cut (0 RPM).', ts);
+                    }
+                }
+                updateCooldownAndLockoutUI();
+            }
+
+            el.ignitionBtn.addEventListener('click', () => setIgnitionState(!state.ignitionOn, false));
+
+            // Cooling Fan Override ('AUTO' vs 'FORCE_ON')
+            function setCoolingMode(mode) {
+                state.coolingFanMode = mode;
+                const ts = formatTime(new Date());
+                if (mode === 'FORCE_ON') {
+                    el.coolingToggleBtn.className = 'w-full py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 border border-sky-400 text-white text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-lg shadow-sky-500/25';
+                    el.fanIcon.style.animationDuration = '0.8s';
+                    el.coolingStatusText.textContent = 'FAN: FORCE ON';
+                    addAlertLog('INFO', 'Radiator cooling fan overridden to FORCE ON (accelerated heat dissipation).', ts);
+                } else {
+                    el.coolingToggleBtn.className = 'w-full py-2 px-3 rounded-lg bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-700/70 text-cyan-300 text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition cursor-pointer';
+                    el.fanIcon.style.animationDuration = '2.5s';
+                    el.coolingStatusText.textContent = 'FAN: AUTO';
+                    addAlertLog('INFO', 'Radiator cooling fan returned to thermostatic AUTO mode.', ts);
+                }
+                updateCooldownAndLockoutUI();
+            }
+
+            el.coolingToggleBtn.addEventListener('click', () => {
+                setCoolingMode(state.coolingFanMode === 'AUTO' ? 'FORCE_ON' : 'AUTO');
+            });
+
+            // Throttle Slider
+            el.throttleSlider.addEventListener('input', (e) => {
+                if (!state.ignitionOn) return;
+                state.throttle = Number(e.target.value);
+                el.throttleDisplay.textContent = `${state.throttle}%`;
+                if (state.overheatFaultForced && state.throttle < 60) {
+                    state.overheatFaultForced = false;
+                }
+            });
+
+            // Viva Demo Scenario Presets (Bypass lockout so presenter can test freely)
+            el.presetBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const preset = btn.getAttribute('data-preset');
+                    const ts = formatTime(new Date());
+
+                    state.thermalLockoutActive = false;
+                    if (!state.ignitionOn) setIgnitionState(true, true);
+
+                    if (preset === 'idle') {
+                        state.overheatFaultForced = false;
+                        state.throttle = 8;
+                        state.currentRpm = 1350;
+                        state.currentTemp = 42.0;
+                        setCoolingMode('AUTO');
+                        addAlertLog('INFO', 'Preset Loaded: Cold Start / Idle (~1,350 RPM, 42.0°C).', ts);
+                    } else if (preset === 'cruise') {
+                        state.overheatFaultForced = false;
+                        state.throttle = 36;
+                        state.currentRpm = 3240;
+                        state.currentTemp = 83.5;
+                        setCoolingMode('AUTO');
+                        addAlertLog('INFO', 'Preset Loaded: Optimal Thermal Equilibrium (~3,240 RPM, 83.5°C).', ts);
+                    } else if (preset === 'highload') {
+                        state.overheatFaultForced = false;
+                        state.throttle = 78;
+                        state.currentRpm = 5990;
+                        state.currentTemp = 97.5;
+                        setCoolingMode('AUTO');
+                        addAlertLog('WARNING', 'Preset Loaded: High Load Dynamometer Run (~6,000 RPM, 97.5°C).', ts);
+                    } else if (preset === 'coldrev') {
+                        state.overheatFaultForced = false;
+                        state.throttle = 62;
+                        state.currentRpm = 4940;
+                        state.currentTemp = 36.0;
+                        setCoolingMode('AUTO');
+                        addAlertLog('WARNING', 'Preset Loaded: Cold Revving Demo (High RPM while engine is cold).', ts);
+                    } else if (preset === 'overheat') {
+                        state.overheatFaultForced = true;
+                        state.throttle = 75;
+                        state.currentRpm = 5790;
+                        state.currentTemp = CONFIG.tempCritical + 2.5;
+                        setCoolingMode('AUTO');
+                        addAlertLog('CRITICAL', 'Preset Loaded: Simulated Coolant Overheat Fault! Stop engine to initiate cooldown timer.', ts);
+                    }
+
+                    el.throttleSlider.value = state.throttle;
+                    el.throttleDisplay.textContent = `${state.throttle}%`;
+                    updateCooldownAndLockoutUI();
+                    emitTelemetryPacket();
+                    state.secondsUntilNextSample = CONFIG.sampleIntervalSec;
+                    el.nextSampleCountdown.textContent = `${state.secondsUntilNextSample}s`;
+                });
+            });
+
+            // Normalize Engine Quick Action (Shuts down safely & activates Force-On cooling)
+            el.normalizeEngineBtn.addEventListener('click', () => {
+                state.overheatFaultForced = false;
+                setCoolingMode('FORCE_ON');
+                setIgnitionState(false, true);
+                updateCooldownAndLockoutUI();
+                emitTelemetryPacket();
+                state.secondsUntilNextSample = CONFIG.sampleIntervalSec;
+                el.nextSampleCountdown.textContent = `${state.secondsUntilNextSample}s`;
+            });
+
+            // Audible Alarm Toggle
+            function updateAudioButtonUI() {
+                if (state.audioAlarmEnabled) {
+                    el.audioAlarmBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-950/80 hover:bg-amber-900/80 border border-amber-700 text-amber-300 text-xs font-mono font-semibold transition cursor-pointer';
+                    el.audioIcon.classList.replace('text-slate-400', 'text-amber-400');
+                    el.audioIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />';
+                    el.audioBtnText.textContent = 'ALARM: ARMED';
+                } else {
+                    el.audioAlarmBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-mono font-medium transition cursor-pointer';
+                    el.audioIcon.classList.replace('text-amber-400', 'text-slate-400');
+                    el.audioIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /><path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />';
+                    el.audioBtnText.textContent = 'ALARM: MUTED';
+                }
+            }
+
+            el.audioAlarmBtn.addEventListener('click', () => {
+                state.audioAlarmEnabled = !state.audioAlarmEnabled;
+                updateAudioButtonUI();
+                if (state.audioAlarmEnabled) triggerAlarmBeep();
+            });
+
+            el.muteAlarmQuickBtn.addEventListener('click', () => {
+                state.audioAlarmEnabled = false;
+                updateAudioButtonUI();
+                el.muteAlarmQuickBtn.classList.add('hidden');
+            });
+
+            // Custom Thresholds & Engine Profiles (Petrol vs Diesel)
+            function syncThresholdUI() {
+                el.cfgRpmWarn.value = CONFIG.rpmWarn;
+                el.cfgRpmWarnVal.textContent = `${CONFIG.rpmWarn.toLocaleString()} RPM`;
+                el.rpmWarnLabel.textContent = `${CONFIG.rpmWarn.toLocaleString()} RPM`;
+
+                el.cfgRpmCrit.value = CONFIG.rpmCritical;
+                el.cfgRpmCritVal.textContent = `${CONFIG.rpmCritical.toLocaleString()} RPM`;
+                el.rpmCritLabel.textContent = `${CONFIG.rpmCritical.toLocaleString()} RPM`;
+
+                el.cfgTempWarn.value = CONFIG.tempWarn;
+                el.cfgTempWarnVal.textContent = `${CONFIG.tempWarn} °C`;
+                el.tempWarnLabel.textContent = `${CONFIG.tempWarn.toFixed(1)} °C`;
+
+                el.cfgTempCrit.value = CONFIG.tempCritical;
+                el.cfgTempCritVal.textContent = `${CONFIG.tempCritical} °C`;
+                el.tempCritLabel.textContent = `${CONFIG.tempCritical.toFixed(1)} °C`;
+            }
+
+            el.profilePetrolBtn.addEventListener('click', () => {
+                CONFIG.rpmWarn = 4500;
+                CONFIG.rpmCritical = 6500;
+                CONFIG.tempWarn = 95;
+                CONFIG.tempCritical = 105;
+                syncThresholdUI();
+                el.profilePetrolBtn.className = 'px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-mono font-semibold transition cursor-pointer';
+                el.profileDieselBtn.className = 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-xs font-mono font-semibold transition cursor-pointer';
+                addAlertLog('INFO', 'Engine Calibration Profile switched to Petrol Engine (SI: 6,500 RPM / 105°C).', formatTime(new Date()));
+            });
+
+            el.profileDieselBtn.addEventListener('click', () => {
+                CONFIG.rpmWarn = 3200;
+                CONFIG.rpmCritical = 4500;
+                CONFIG.tempWarn = 90;
+                CONFIG.tempCritical = 100;
+                syncThresholdUI();
+                el.profileDieselBtn.className = 'px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-mono font-semibold transition cursor-pointer';
+                el.profilePetrolBtn.className = 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-xs font-mono font-semibold transition cursor-pointer';
+                addAlertLog('INFO', 'Engine Calibration Profile switched to Diesel Engine (CI: 4,500 RPM / 100°C).', formatTime(new Date()));
+            });
+
+            el.cfgRpmWarn.addEventListener('input', (e) => {
+                CONFIG.rpmWarn = Number(e.target.value);
+                if (CONFIG.rpmWarn >= CONFIG.rpmCritical) CONFIG.rpmCritical = CONFIG.rpmWarn + 300;
+                syncThresholdUI();
+            });
+
+            el.cfgRpmCrit.addEventListener('input', (e) => {
+                CONFIG.rpmCritical = Number(e.target.value);
+                if (CONFIG.rpmCritical <= CONFIG.rpmWarn) CONFIG.rpmWarn = CONFIG.rpmCritical - 300;
+                syncThresholdUI();
+            });
+
+            el.cfgTempWarn.addEventListener('input', (e) => {
+                CONFIG.tempWarn = Number(e.target.value);
+                if (CONFIG.tempWarn >= CONFIG.tempCritical) CONFIG.tempCritical = CONFIG.tempWarn + 5;
+                syncThresholdUI();
+            });
+
+            el.cfgTempCrit.addEventListener('input', (e) => {
+                CONFIG.tempCritical = Number(e.target.value);
+                if (CONFIG.tempCritical <= CONFIG.tempWarn) CONFIG.tempWarn = CONFIG.tempCritical - 5;
+                syncThresholdUI();
+            });
+
+            // Architecture & Specs Modal
+            el.openArchBtn.addEventListener('click', () => {
+                el.archModal.classList.remove('hidden');
+                el.archModal.classList.add('flex');
+            });
+
+            el.closeArchBtn.addEventListener('click', () => {
+                el.archModal.classList.add('hidden');
+                el.archModal.classList.remove('flex');
+            });
+
+            el.archModal.addEventListener('click', (e) => {
+                if (e.target === el.archModal) {
+                    el.archModal.classList.add('hidden');
+                    el.archModal.classList.remove('flex');
+                }
+            });
+
+            // Clear Alert Log & CSV Export Buttons
+            el.clearAlertsBtn.addEventListener('click', () => {
+                el.alertLogContainer.innerHTML = `
+                    <div class="text-slate-400 flex items-start gap-2">
+                        <span class="text-emerald-400 shrink-0">[ROTONEX]</span>
+                        <span>Console cleared. Sampling telemetry packets every 10 seconds...</span>
+                    </div>
+                `;
+            });
+
+            el.exportCsvBtn.addEventListener('click', exportSessionCSV);
+            el.headerExportCsvBtn.addEventListener('click', exportSessionCSV);
+
+            // Emit immediate initial telemetry reading on page load
+            emitTelemetryPacket();
+        });
+    </script>
+</body>
+</html>
